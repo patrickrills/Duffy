@@ -38,11 +38,12 @@ struct DuffyWatchWidgetProvider: TimelineProvider {
 
         if let nextMidnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 1), matchingPolicy: .nextTime) {
             entries.append(DuffyWatchWidgetEntry(date: nextMidnight, steps: 0, goal: HealthCache.dailyGoal()))
-            completion(Timeline(entries: entries, policy: .after(nextMidnight)))
-        } else {
-            completion(Timeline(entries: entries, policy: .never))
         }
+
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refreshInterval))))
     }
+
+    private static let refreshInterval: TimeInterval = 15 * 60
 
     private func entry(for date: Date) -> DuffyWatchWidgetEntry {
         let steps: Steps = HealthCache.cacheIsForADifferentDay(than: date) ? 0 : HealthCache.lastSteps(for: date)
