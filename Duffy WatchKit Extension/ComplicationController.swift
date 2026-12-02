@@ -31,21 +31,68 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
     
     // MARK: Timeline Population
     
-    class func refreshComplication() {
-        let currentSteps = HealthCache.lastSteps(for: Date())
-        
-        if #available(watchOSApplicationExtension 9.0, *) {
-            WidgetCenter.shared.reloadAllTimelines()
-            LoggingService.log("WidgetKit reloadAllTimelines", with: String(format: "%d", currentSteps))
-        } else {
-            let server = CLKComplicationServer.sharedInstance()
-            if let allComplications = server.activeComplications {
-                allComplications.forEach { server.reloadTimeline(for: $0) }
-                LoggingService.log("Complication reloadTimeline for \(allComplications.count) comps", with: String(format: "%d", currentSteps))
-            } else {
-                LoggingService.log("Complication reloadTimeline but no active found", at: .debug)
-            }
+    private struct ReloadState: Equatable {
+        let day: Date
+        let steps: Steps
+        let goal: Steps
+
+        static func current() -> ReloadState {
+            let now = Date()
+            return ReloadState(day: Calendar.current.startOfDay(for: now), steps: HealthCache.lastSteps(for: now), goal: HealthCache.dailyGoal())
         }
+    }
+
+    //Several step sources update the cache within seconds of each other, so reloads are throttled
+    private static let minimumReloadInterval: TimeInterval = 10
+    private static let reloadQueue = DispatchQueue(label: "com.bigbluefly.Duffy.ComplicationReload")
+
+    //Only accessed on reloadQueue
+    private static var lastReloadedState: ReloadState?
+    private static var lastReloadDate: Date?
+    private static var isTrailingReloadScheduled = false
+
+    class func refreshComplication(force: Bool = false) {
+        reloadQueue.sync {
+            let state = ReloadState.current()
+
+            if force {
+                reloadAllTimelines(for: state)
+                return
+            }
+
+            if state == lastReloadedState {
+                LoggingService.log("WidgetKit reload skipped, unchanged", with: String(format: "%d", state.steps))
+                return
+            }
+
+            if let lastReloadDate {
+                let elapsed = Date().timeIntervalSince(lastReloadDate)
+                if elapsed < minimumReloadInterval {
+                    LoggingService.log("WidgetKit reload deferred", with: String(format: "%d", state.steps))
+                    if !isTrailingReloadScheduled {
+                        isTrailingReloadScheduled = true
+                        reloadQueue.asyncAfter(deadline: .now() + (minimumReloadInterval - elapsed)) {
+                            isTrailingReloadScheduled = false
+                            let latest = ReloadState.current()
+                            if latest != lastReloadedState {
+                                reloadAllTimelines(for: latest)
+                            }
+                        }
+                    }
+                    return
+                }
+            }
+
+            reloadAllTimelines(for: state)
+        }
+    }
+
+    //Must run on reloadQueue
+    private class func reloadAllTimelines(for state: ReloadState) {
+        WidgetCenter.shared.reloadAllTimelines()
+        lastReloadedState = state
+        lastReloadDate = Date()
+        LoggingService.log("WidgetKit reloadAllTimelines", with: String(format: "%d", state.steps))
     }
     
     func getTimelineEndDate(for complication: CLKComplication, withHandler handler: @escaping (Date?) -> Void) {
