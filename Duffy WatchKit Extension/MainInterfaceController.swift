@@ -510,6 +510,6 @@ class MainInterfaceController: WKInterfaceController
     }
     
     private func refreshDebug() {
-        ComplicationController.refreshComplication()
+        ComplicationController.refreshComplication(force: true)
     }
 }
