@@ -43,7 +43,7 @@ struct DuffyWatchWidgetProvider: TimelineProvider {
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refreshInterval))))
     }
 
-    private static let refreshInterval: TimeInterval = 15 * 60
+    private static let refreshInterval: TimeInterval = 5 * 60
 
     private func entry(for date: Date) -> DuffyWatchWidgetEntry {
         let steps: Steps = HealthCache.cacheIsForADifferentDay(than: date) ? 0 : HealthCache.lastSteps(for: date)
