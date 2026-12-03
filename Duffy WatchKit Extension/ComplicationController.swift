@@ -70,20 +70,36 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
                 if elapsed < minimumReloadInterval {
                     LoggingService.log("WidgetKit reload deferred", with: String(format: "%d", state.steps))
                     if !isTrailingReloadScheduled {
-                        isTrailingReloadScheduled = true
-                        reloadQueue.asyncAfter(deadline: .now() + (minimumReloadInterval - elapsed)) {
-                            isTrailingReloadScheduled = false
-                            let latest = ReloadState.current()
-                            if latest != lastReloadedState {
-                                reloadAllTimelines(for: latest)
-                            }
-                        }
+                        scheduleCatchUpReload(after: minimumReloadInterval - elapsed)
                     }
                     return
                 }
             }
 
             reloadAllTimelines(for: state)
+        }
+    }
+
+    //Must run on reloadQueue
+    private class func scheduleCatchUpReload(after delay: TimeInterval) {
+        isTrailingReloadScheduled = true
+        let scheduledDate = Date().addingTimeInterval(delay)
+
+        reloadQueue.asyncAfter(deadline: .now() + delay) {
+            isTrailingReloadScheduled = false
+
+            //Firing this late means the app was suspended, so this is the start of a new wake
+            //and fresh steps are likely on the way. Let the next update reload immediately.
+            if Date().timeIntervalSince(scheduledDate) > minimumReloadInterval {
+                lastReloadDate = nil
+                LoggingService.log("WidgetKit catch-up reload dropped, late", with: String(format: "%d", ReloadState.current().steps))
+                return
+            }
+
+            let latest = ReloadState.current()
+            if latest != lastReloadedState {
+                reloadAllTimelines(for: latest)
+            }
         }
     }
 
