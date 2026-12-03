@@ -31,6 +31,7 @@ public class LoggingService {
     private static let MAX_DAYS_WATCH = 1
     private static let MAX_DAYS_PHONE = 3
     private static var LOGGING_PREFIX = "Duffy"
+    private static let DEBUG_LOG_KEY = "debugLog"
     private static let logger = OSLog(subsystem: "com.bigbluefly.Duffy", category: LOGGING_PREFIX)
     
     private class func log(level: LogLevel, message: String, extra: String?) {
@@ -43,6 +44,12 @@ public class LoggingService {
             platform = "Phone"
         #endif
         
+        var isWidget = false
+        if message.starts(with: LogLevel.widgetPrefix) {
+            platform += " Widget"
+            isWidget = true
+        }
+        
         if let extra = extra {
             os_log("%{public}@ %{public}@: %{public}@", log: logger, platform, message, extra)
         } else {
@@ -50,11 +57,11 @@ public class LoggingService {
         }
         
         if DebugService.isDebugModeEnabled() {
-            logDebug(message: message, extra: extra)
+            logDebug(message: message, extra: extra, shared: isWidget)
         }
     }
     
-    private class func logDebug(message: String, extra: String?) {
+    private class func logDebug(message: String, extra: String?, shared: Bool = false) {
         var platform = "Watch"
         #if os(iOS)
             platform = "Phone"
@@ -68,12 +75,30 @@ public class LoggingService {
             formattedMessage = prefix
         }
         
-        var log = purge(log: getFullDebugLog())
-        log.append(DebugLogEntry(message: formattedMessage, timestampInterval: Date().timeIntervalSinceReferenceDate))
-        let serialized = log.map({ $0.serialize() })
-        UserDefaults.standard.set(serialized, forKey: "debugLog")
+        let defaults: UserDefaults
+        if shared, let shared = UserDefaults(suiteName: Constants.sharedGroupName) {
+            defaults = shared
+        } else {
+            defaults = .standard
+        }
+
+        onLogQueue {
+            let entry = DebugLogEntry(message: formattedMessage, timestampInterval: Date().timeIntervalSinceReferenceDate)
+            var log = purge(log: storedDebugLog(from: defaults))
+            log.append(entry)
+            defaults.set(log.map({ $0.serialize() }), forKey: DEBUG_LOG_KEY)
+        }
     }
-    
+
+    //MARK: Synchronization
+
+    //Serializes all access to the stored log
+    private static let logQueue = DispatchQueue(label: "com.bigbluefly.Duffy.LoggingService")
+
+    private class func onLogQueue<T>(_ body: () -> T) -> T {
+        return logQueue.sync(execute: body)
+    }
+
     private class func purge(log: [DebugLogEntry]) -> [DebugLogEntry] {
         var maxDays = MAX_DAYS_WATCH
         #if os(iOS)
@@ -84,17 +109,22 @@ public class LoggingService {
         return log.filter({ $0.timestamp > filterDate })
     }
     
-    public class func getFullDebugLog() -> [DebugLogEntry] {
-        if let logDict = UserDefaults.standard.object(forKey: "debugLog") as? [[String : Any]]
-        {
-            return logDict.map({dict in
-                return DebugLogEntry(deseralized: dict)
-            }).sorted(by: {
-                return $0.timestamp > $1.timestamp
-            })
+    public class func getMergedDebugLog() -> [DebugLogEntry] {
+        return onLogQueue {
+            if let shared = UserDefaults(suiteName: Constants.sharedGroupName) {
+                let sharedEntries = storedDebugLog(from: shared)
+                if sharedEntries.count > 0 {
+                    appendMissing(oldestFirst: sharedEntries)
+                }
+            }
+            return sortedNewestFirst(storedDebugLog(from: .standard))
         }
-        
-        return []
+    }
+
+    public class func getFullDebugLog() -> [DebugLogEntry] {
+        return onLogQueue {
+            sortedNewestFirst(storedDebugLog(from: .standard))
+        }
     }
     
     public class func getPartialDebugLog(from startDate: Date, to endDate: Date) -> [DebugLogEntry] {
@@ -108,7 +138,7 @@ public class LoggingService {
             return []
         }
        
-        return getFullDebugLog().filter({
+        return getMergedDebugLog().filter({
             $0.timestamp >= filterStartDate && $0.timestamp < filterEndDate
         })
     }
@@ -121,15 +151,68 @@ public class LoggingService {
         return Array(Set(allDates)).sorted(by: >)
     }
     
-    public class func mergeLog(newEntries: [DebugLogEntry]) {
-        var log = getFullDebugLog()
-        let deltas = newEntries.filter({ !log.contains($0) })
-        log.append(contentsOf: deltas)
-        let serialized = log.map({ $0.serialize() })
-        UserDefaults.standard.set(serialized, forKey: "debugLog")
+    private class func storedDebugLog(from defaults: UserDefaults) -> [DebugLogEntry] {
+        guard let logDict = defaults.object(forKey: DEBUG_LOG_KEY) as? [[String : Any]] else {
+            return []
+        }
+
+        return logDict.map({ DebugLogEntry(deseralized: $0) })
     }
-    
+
+    //Equal timestamps keep their array order
+    private class func sortedOldestFirst(_ log: [DebugLogEntry]) -> [DebugLogEntry] {
+        return log.enumerated()
+            .sorted(by: {
+                if $0.element.timestamp != $1.element.timestamp {
+                    return $0.element.timestamp < $1.element.timestamp
+                }
+                return $0.offset < $1.offset
+            })
+            .map({ $0.element })
+    }
+
+    private class func sortedNewestFirst(_ log: [DebugLogEntry]) -> [DebugLogEntry] {
+        return sortedOldestFirst(log).reversed()
+    }
+
+    //newEntries are newest first, as sent by the other device
+    public class func mergeLog(newEntries: [DebugLogEntry]) {
+        onLogQueue {
+            appendMissing(oldestFirst: newEntries.reversed())
+        }
+    }
+
+    private class func appendMissing(oldestFirst newEntries: [DebugLogEntry]) {
+        var log = storedDebugLog(from: .standard)
+        var existing = Set(log.map({ DebugLogEntryKey(entry: $0) }))
+
+        let deltas = newEntries.filter({
+            existing.insert(DebugLogEntryKey(entry: $0)).inserted
+        })
+
+        guard deltas.count > 0 else { return }
+
+        log.append(contentsOf: deltas)
+        UserDefaults.standard.set(log.map({ $0.serialize() }), forKey: DEBUG_LOG_KEY)
+    }
+
     public class func clearLog() {
-        UserDefaults.standard.removeObject(forKey: "debugLog")
+        onLogQueue {
+            UserDefaults.standard.removeObject(forKey: DEBUG_LOG_KEY)
+            if let shared = UserDefaults(suiteName: Constants.sharedGroupName) {
+                shared.removeObject(forKey: DEBUG_LOG_KEY)
+            }
+        }
+    }
+}
+
+//Hashable equivalent of DebugLogEntry.isEqual
+private struct DebugLogEntryKey: Hashable {
+    let message: String
+    let timestampInterval: TimeInterval
+
+    init(entry: DebugLogEntry) {
+        message = entry.message
+        timestampInterval = entry.timestamp.timeIntervalSinceReferenceDate
     }
 }
