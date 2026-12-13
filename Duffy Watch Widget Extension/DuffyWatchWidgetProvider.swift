@@ -26,21 +26,31 @@ struct DuffyWatchWidgetProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DuffyWatchWidgetEntry>) -> Void) {
         let now = Date()
-        var entries = [entry(for: now)]
-        
-        if DebugService.isDebugModeEnabled() {
-            var steps: String = "N/A"
-            if let entry = entries.first {
-                steps = String(format: "%d", entry.steps)
+        CoreMotionService.getInstance().queryStepsForToday { result in
+            let cached = entry(for: now)
+            var steps = cached.steps
+            let liveRead: String
+            switch result {
+            case .success(let stepsForDay):
+                steps = max(steps, stepsForDay.steps)
+                HealthCache.saveStepsToCache(stepsForDay.steps, for: stepsForDay.day)
+                liveRead = String(format: "%d", stepsForDay.steps)
+            case .failure(let error):
+                liveRead = String(describing: error)
             }
-            LoggingService.log("\(LogLevel.widgetPrefix) getTimeline \(widgetKind) \(context.family)", with: steps)
-        }
+            var entries = [DuffyWatchWidgetEntry(date: now, steps: steps, goal: cached.goal)]
 
-        if let nextMidnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 1), matchingPolicy: .nextTime) {
-            entries.append(DuffyWatchWidgetEntry(date: nextMidnight, steps: 0, goal: HealthCache.dailyGoal()))
-        }
+            if DebugService.isDebugModeEnabled() {
+                LoggingService.log("\(LogLevel.widgetPrefix) live read \(widgetKind) \(context.family)", with: String(format: "cache %d, CM %@", cached.steps, liveRead))
+                LoggingService.log("\(LogLevel.widgetPrefix) getTimeline \(widgetKind) \(context.family)", with: String(format: "%d", steps))
+            }
 
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+            if let nextMidnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 1), matchingPolicy: .nextTime) {
+                entries.append(DuffyWatchWidgetEntry(date: nextMidnight, steps: 0, goal: HealthCache.dailyGoal()))
+            }
+
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+        }
     }
 
     private static let refreshInterval: TimeInterval = 5 * 60

@@ -87,33 +87,49 @@ open class CoreMotionService
     
     private func queryCoreMotion(from source: String, completion: (()->())?)
     {
-        if let pedometer = pedometer {
-            let now = Date()
-            var components = Calendar.current.dateComponents([.era, .year, .month, .day], from: now)
-            components.hour = 0
-            components.minute = 0
-            components.second = 1
-            components.timeZone = TimeZone.current
-            if let todayAtMidnight = Calendar.current.date(from: components) {
-                pedometer.queryPedometerData(from: todayAtMidnight, to: now, withHandler: { data, error in
-                    if let stepData = data {
-                        let cmSteps = stepData.numberOfSteps.intValue
-                        let cmDate = stepData.endDate
-                        LoggingService.log(String(format: "CMPedometer steps from %@", source), with: String(format: "%d", cmSteps))
-                        StepsProcessingService.handleSteps(Steps(cmSteps), for: cmDate, from: source)
-                    }
-                    
-                    if let completion = completion {
-                        completion()
-                    }
-                })
-                return
+        queryStepsForToday { result in
+            if case .success(let stepsForDay) = result {
+                LoggingService.log(String(format: "CMPedometer steps from %@", source), with: String(format: "%d", stepsForDay.steps))
+                StepsProcessingService.handleSteps(stepsForDay.steps, for: stepsForDay.day, from: source)
+            }
+
+            if let completion = completion {
+                completion()
             }
         }
-        
-        if let completion = completion {
-            completion()
+    }
+
+    //Reads steps without saving them or triggering updates
+    public func queryStepsForToday(completion: @escaping (StepsForDayResult) -> ())
+    {
+        guard let pedometer = pedometer else {
+            completion(.failure(.unsupported))
+            return
         }
+
+        guard !shouldAskPermission() else {
+            completion(.failure(.unauthorized))
+            return
+        }
+
+        let now = Date()
+        var components = Calendar.current.dateComponents([.era, .year, .month, .day], from: now)
+        components.hour = 0
+        components.minute = 0
+        components.second = 1
+        components.timeZone = TimeZone.current
+        guard let todayAtMidnight = Calendar.current.date(from: components) else {
+            completion(.failure(.invalidQuery))
+            return
+        }
+
+        pedometer.queryPedometerData(from: todayAtMidnight, to: now, withHandler: { data, error in
+            if let stepData = data {
+                completion(.success((day: stepData.endDate, steps: Steps(stepData.numberOfSteps.intValue))))
+            } else {
+                completion(.failure(error.map({ .wrapped($0) }) ?? .invalidResults))
+            }
+        })
     }
     
     private func queryHealthKit(from source: String) {
