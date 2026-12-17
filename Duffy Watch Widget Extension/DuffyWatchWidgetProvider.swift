@@ -45,6 +45,10 @@ struct DuffyWatchWidgetProvider: TimelineProvider {
                 LoggingService.log("\(LogLevel.widgetPrefix) getTimeline \(widgetKind) \(context.family)", with: String(format: "%d", steps))
             }
 
+            if steps > cached.steps {
+                reloadOtherWidget(with: steps)
+            }
+
             if let nextMidnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 1), matchingPolicy: .nextTime) {
                 entries.append(DuffyWatchWidgetEntry(date: nextMidnight, steps: 0, goal: HealthCache.dailyGoal()))
             }
@@ -54,6 +58,24 @@ struct DuffyWatchWidgetProvider: TimelineProvider {
     }
 
     private static let refreshInterval: TimeInterval = 5 * 60
+    private static let lastReloadRequestKey = "lastOtherWidgetReloadRequest"
+
+    //Both widgets share this limit, so a requested reload can't immediately request one back
+    private func reloadOtherWidget(with steps: Steps) {
+        let now = Date()
+        if let lastRequest = UserDefaults.standard.object(forKey: Self.lastReloadRequestKey) as? Date,
+           abs(now.timeIntervalSince(lastRequest)) < Self.refreshInterval {
+            return
+        }
+        UserDefaults.standard.set(now, forKey: Self.lastReloadRequestKey)
+
+        let otherKind = widgetKind == WatchWidgetIdentifiers.gaugeKind ? WatchWidgetIdentifiers.stepsKind : WatchWidgetIdentifiers.gaugeKind
+        WidgetCenter.shared.reloadTimelines(ofKind: otherKind)
+
+        if DebugService.isDebugModeEnabled() {
+            LoggingService.log("\(LogLevel.widgetPrefix) requested reload of \(otherKind)", with: String(format: "%d", steps))
+        }
+    }
 
     private func entry(for date: Date) -> DuffyWatchWidgetEntry {
         let steps: Steps = HealthCache.cacheIsForADifferentDay(than: date) ? 0 : HealthCache.lastSteps(for: date)
