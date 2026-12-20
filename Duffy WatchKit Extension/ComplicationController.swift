@@ -422,22 +422,19 @@ class ComplicationController: NSObject, CLKComplicationDataSource {
     func getTemplateForGraphicRectangle(_ totalSteps: Steps, _ goal: Steps) -> CLKComplicationTemplate {
         let goalReached = totalSteps >= goal
         
-        let shoe = UIImage(named: "GraphicRectShoe")!
-        let image = CLKFullColorImageProvider(fullColorImage: shoe)
+        let progress = goalReached
+                        ? Trophy.trophy(for: totalSteps).symbol() + " +" + formatStepsForLarge(totalSteps - goal)
+                        : String(format: NSLocalizedString("%@ to go", comment: ""), formatStepsForLarge(goal - totalSteps))
         
-        let stepsText = CLKSimpleTextProvider(text: String(format: NSLocalizedString("%@ STEPS", comment: ""), formatStepsForLarge(totalSteps)))
-        stepsText.tintColor = BLUE_TINT
-    
-        let text = goalReached
-                        ? Trophy.trophy(for: totalSteps).symbol() + " +" + formatStepsForSmall(totalSteps - goal)
-                        : String(format: NSLocalizedString("%@ to go", comment: ""), formatStepsForSmall(goal - totalSteps))
-        let progressText = CLKSimpleTextProvider(text: text)
-        
-        if goalReached {
-            return CLKComplicationTemplateGraphicRectangularStandardBody(headerImageProvider: image, headerTextProvider: stepsText, body1TextProvider: CLKSimpleTextProvider(text: NSLocalizedString("Goal achieved!", comment: "")), body2TextProvider: progressText)
-        } else {
-            return CLKComplicationTemplateGraphicRectangularTextGauge(headerImageProvider: image, headerTextProvider: stepsText, body1TextProvider: progressText, gaugeProvider: getGauge(for: totalSteps, goal: goal))
-        }
+        return CLKComplicationTemplateGraphicRectangularFullView(
+            GraphicRectangularGaugeView(shoeImage: UIImage(named: "GraphicRectShoe")!,
+                                        title: String(format: NSLocalizedString("%@ STEPS", comment: ""), formatStepsForLarge(totalSteps)),
+                                        progress: progress,
+                                        tintColor: BLUE_TINT,
+                                        goalReached: goalReached,
+                                        fillFraction: goalReached ? 1.0 : Double(totalSteps) / Double(goal)
+                                       )
+        )
     }
     
     func getEntryForNoGaugeGraphicRectangle(_ totalSteps: Steps) -> CLKComplicationTimelineEntry {
