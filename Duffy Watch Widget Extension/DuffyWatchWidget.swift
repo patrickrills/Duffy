@@ -17,6 +17,7 @@ struct DuffyWatchWidget: Widget {
         .configurationDisplayName("Duffy")
         .description("Shows your steps.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline, .accessoryRectangular])
+        .reloadsOnPush()
     }
 }
 

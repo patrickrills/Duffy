@@ -81,5 +81,7 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>WidgetPushHost</key>
+	<string>$(WIDGET_PUSH_HOST)</string>
 </dict>
 </plist>

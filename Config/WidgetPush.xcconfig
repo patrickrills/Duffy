@@ -1,0 +1,7 @@
+// The iPhone app calls the Lambda in Lambda/widget-push at WIDGET_PUSH_HOST.
+// To set it, create WidgetPush.local.xcconfig next to this file. It is ignored by git. Leave out https:// and any slashes:
+//
+// WIDGET_PUSH_HOST[config=Debug] = <sandbox host>
+// WIDGET_PUSH_HOST[config=Release] = <production host>
+
+#include? "WidgetPush.local.xcconfig"

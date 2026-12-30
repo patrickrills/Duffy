@@ -25,6 +25,7 @@ struct DuffyGaugeWatchWidget: Widget {
         .configurationDisplayName("Duffy (Gauge)")
         .description("Shows your progress toward your step goal.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular])
+        .reloadsOnPush()
     }
 }
 

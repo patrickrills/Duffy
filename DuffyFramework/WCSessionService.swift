@@ -61,10 +61,21 @@ public class WCSessionService : NSObject
     public func updateWatchFaceComplication(with steps: Steps, for day: Date) {
         #if os(iOS)
             sendComplicationDataToWatch(steps, day: day)
+            WidgetPushService.requestWidgetReload()
         #else
             delegate?.complicationUpdateRequested()
+            sendWidgetPushTokenToPhone()
         #endif
     }
+    
+    #if os(watchOS)
+        private func sendWidgetPushTokenToPhone() {
+            guard isActivated(), let token = WidgetPushToken.tokenToSend() else { return }
+            
+            WCSession.default.transferUserInfo(WCSessionMessage.widgetPushToken(token).message())
+            WidgetPushToken.markSent(token)
+        }
+    #endif
     
     private func sendComplicationDataToWatch(_ steps: Steps, day: Date) {
         #if os(iOS)
@@ -185,6 +196,11 @@ public class WCSessionService : NSObject
         case .tippedOnWatch(let tipId):
             #if os(iOS)
                 TipService.getInstance().archiveTip(tipId)
+            #endif
+            
+        case .widgetPushToken(let token):
+            #if os(iOS)
+                WidgetPushService.save(token: token)
             #endif
             
         default:

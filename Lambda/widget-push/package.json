@@ -1,0 +1,20 @@
+{
+  "name": "duffy-widget-push",
+  "private": true,
+  "description": "Lambda that asks APNs to reload Duffy's watch widgets",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc",
+    "test": "tsc -p test && node --test test/*.test.mts",
+    "deploy:sandbox": "npm test && npm run build && sam deploy --config-env sandbox",
+    "deploy:production": "npm test && npm run build && sam deploy --config-env production"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-ssm": "^3.1199.0",
+    "@types/aws-lambda": "^8.10.166",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}

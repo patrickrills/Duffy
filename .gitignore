@@ -49,3 +49,13 @@ goldie/out/
 
 # Claude Code dev server config
 .claude/launch.json
+
+# Push keys and local settings, never commit these
+*.p8
+*.local.xcconfig
+.env*
+
+# Lambda
+node_modules/
+Lambda/*/dist/
+.aws-sam/

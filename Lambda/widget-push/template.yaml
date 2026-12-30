@@ -1,0 +1,86 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Asks APNs to reload Duffy's watch widgets
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [sandbox, production]
+    Description: sandbox for builds run from Xcode, production for TestFlight and the App Store
+  KeyParameterName:
+    Type: String
+    Default: /duffy/apns-key
+    Description: SSM SecureString holding the contents of the .p8 key
+  KeyId:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /duffy/apns-key-id
+    Description: SSM parameter holding the key's ID
+  TeamId:
+    Type: String
+    Default: 2ZMUDMBY38
+  WatchAppBundleId:
+    Type: String
+    Default: com.bigbluefly.Duffy.watchkitapp
+  MaxConcurrency:
+    Type: Number
+    Default: 2
+    MinValue: 0
+    Description: Limits what abuse of the public URL can cost. 0 means no limit, for accounts too small to reserve any.
+
+Conditions:
+  LimitsConcurrency: !Not [!Equals [!Ref MaxConcurrency, 0]]
+
+Mappings:
+  Apns:
+    sandbox:
+      Origin: https://api.sandbox.push.apple.com
+    production:
+      Origin: https://api.push.apple.com
+
+Resources:
+  WidgetPush:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist
+      Handler: handler.handler
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 10
+      ReservedConcurrentExecutions: !If [LimitsConcurrency, !Ref MaxConcurrency, !Ref AWS::NoValue]
+      # Public, because the app has no accounts. A caller also needs a watch's push token.
+      FunctionUrlConfig:
+        AuthType: NONE
+      LoggingConfig:
+        LogGroup: !Ref Logs
+      Environment:
+        Variables:
+          APNS_KEY_PARAMETER: !Ref KeyParameterName
+          APNS_KEY_ID: !Ref KeyId
+          APNS_TEAM_ID: !Ref TeamId
+          APNS_TOPIC: !Sub ${WatchAppBundleId}.push-type.widgets
+          APNS_ORIGIN: !FindInMap [Apns, !Ref Environment, Origin]
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${KeyParameterName}
+            - Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*
+              Condition:
+                StringEquals:
+                  kms:EncryptionContext:PARAMETER_ARN: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${KeyParameterName}
+
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+
+Outputs:
+  WidgetPushHost:
+    Description: Goes in Config/WidgetPush.local.xcconfig
+    Value: !Select [2, !Split ["/", !GetAtt WidgetPushUrl.FunctionUrl]]
+  LogGroup:
+    Value: !Ref Logs
