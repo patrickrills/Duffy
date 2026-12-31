@@ -46,16 +46,36 @@ public class WCSessionService : NSObject
             delegate.sessionWasNotActivated()
         }
     }
+    
+    public func isActivated() -> Bool {
+        return WCSession.isSupported() && WCSession.default.activationState == .activated
+    }
+    
+    @available(watchOS, unavailable)
+    public func isComplicationEnabled() -> Bool {
+        return WCSession.isSupported() && WCSession.default.isComplicationEnabled
+    }
    
     //MARK: Transfer functions
     
     public func updateWatchFaceComplication(with steps: Steps, for day: Date) {
         #if os(iOS)
             sendComplicationDataToWatch(steps, day: day)
+            WidgetPushService.requestWidgetReload()
         #else
             delegate?.complicationUpdateRequested()
+            sendWidgetPushTokenToPhone()
         #endif
     }
+    
+    #if os(watchOS)
+        private func sendWidgetPushTokenToPhone() {
+            guard isActivated(), let token = WidgetPushToken.tokenToSend() else { return }
+            
+            WCSession.default.transferUserInfo(WCSessionMessage.widgetPushToken(token).message())
+            WidgetPushToken.markSent(token)
+        }
+    #endif
     
     private func sendComplicationDataToWatch(_ steps: Steps, day: Date) {
         #if os(iOS)
@@ -66,12 +86,14 @@ public class WCSessionService : NSObject
                 return
             }
         
+            let complicationData = WCSessionMessage.complicationUpdate(steps: steps, day: day)
+
             if WCSession.default.isComplicationEnabled {
-                let complicationData = WCSessionMessage.complicationUpdate(steps: steps, day: day)
                 WCSession.default.transferCurrentComplicationUserInfo(complicationData.message())
                 LoggingService.log("Requested to send data to watch, remaining transfers", with: transfersRemaining().description)
             } else {
                 LoggingService.log("Complication NOT enabled", at: .debug)
+                WCSession.default.transferUserInfo(complicationData.message())
             }
         #endif
     }
@@ -174,6 +196,11 @@ public class WCSessionService : NSObject
         case .tippedOnWatch(let tipId):
             #if os(iOS)
                 TipService.getInstance().archiveTip(tipId)
+            #endif
+            
+        case .widgetPushToken(let token):
+            #if os(iOS)
+                WidgetPushService.save(token: token)
             #endif
             
         default:

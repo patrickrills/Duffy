@@ -1,0 +1,13 @@
+version = 0.1
+
+[sandbox.deploy.parameters]
+stack_name = "duffy-widget-push-sandbox"
+parameter_overrides = "Environment=sandbox"
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+
+[production.deploy.parameters]
+stack_name = "duffy-widget-push-production"
+parameter_overrides = "Environment=production"
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true

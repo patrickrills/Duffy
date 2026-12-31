@@ -17,6 +17,7 @@ enum WCSessionMessage {
     case goalTrigger(day: Date)
     case systemVersionRequest
     case tippedOnWatch(tipId: TipIdentifier)
+    case widgetPushToken(String)
     
     init?(rawMessage: [String : Any]) {
         guard let messageKey = rawMessage.keys.first else { return nil }
@@ -82,6 +83,13 @@ enum WCSessionMessage {
                 fallthrough
             }
             
+        case WCSessionMessageKeys.widgetPushToken.rawValue:
+            if let token = rawMessage[messageKey] as? String {
+                self = .widgetPushToken(token)
+            } else {
+                fallthrough
+            }
+            
         default:
             return nil
         }
@@ -106,6 +114,8 @@ enum WCSessionMessage {
             return [WCSessionMessageKeys.systemVersionRequest.rawValue : "1"]
         case .tippedOnWatch(let tipId):
             return [WCSessionMessageKeys.tippedOnWatch.rawValue : tipId.rawValue]
+        case .widgetPushToken(let token):
+            return [WCSessionMessageKeys.widgetPushToken.rawValue : token]
         }
     }
 }
@@ -119,4 +129,5 @@ fileprivate enum WCSessionMessageKeys: String {
     case goalTrigger = "goalTrigger"
     case systemVersionRequest = "systemVersionRequest"
     case tippedOnWatch = "tippedOnWatch"
+    case widgetPushToken = "widgetPushToken"
 }

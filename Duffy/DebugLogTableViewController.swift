@@ -14,6 +14,7 @@ class DebugLogTableViewController: UITableViewController {
     var log = LoggingService.getFullDebugLog()
     let dateFormatter = DateFormatter()
     private var shareSheet: UIDocumentInteractionController?
+    private let pushTokenIndexPath = IndexPath(row: 5, section: 0)
     
     init() {
         super.init(style: .grouped)
@@ -38,7 +39,7 @@ class DebugLogTableViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
         case 0:
-            return 3
+            return 6
         case 2, 3:
             return 1
         default:
@@ -62,7 +63,24 @@ class DebugLogTableViewController: UITableViewController {
                 break
             case 2:
                 cell.textLabel?.text = "Asked for rating"
-                cell.detailTextLabel?.text = AppRater.haveAsked() ? "1" : "0"
+                cell.detailTextLabel?.text = AppRater.haveAsked() ? "Yes" : "No"
+                break
+            case 3:
+                cell.textLabel?.text = "WCSession Activated"
+                cell.detailTextLabel?.text = WCSessionService.getInstance().isActivated() ? "Yes" : "No"
+                break
+            case 4:
+                cell.textLabel?.text = "Complication Enabled"
+                cell.detailTextLabel?.text = WCSessionService.getInstance().isComplicationEnabled() ? "Yes" : "No"
+                break
+            case pushTokenIndexPath.row:
+                cell.textLabel?.text = "Copy Push Token"
+                if let token = WidgetPushService.token() {
+                    cell.textLabel?.textColor = .systemBlue
+                    cell.detailTextLabel?.text = "\(token.prefix(8))…"
+                } else {
+                    cell.detailTextLabel?.text = "None"
+                }
                 break
             default:
                 break
@@ -84,7 +102,8 @@ class DebugLogTableViewController: UITableViewController {
             break
         }
         
-        cell.selectionStyle = indexPath.section == 2 ? .default : .none
+        let canCopyToken = indexPath == pushTokenIndexPath && WidgetPushService.token() != nil
+        cell.selectionStyle = indexPath.section == 2 || canCopyToken ? .default : .none
 
         return cell
     }
@@ -102,6 +121,10 @@ class DebugLogTableViewController: UITableViewController {
     
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         switch indexPath.section {
+            case 0 where indexPath == pushTokenIndexPath:
+                tableView.deselectRow(at: indexPath, animated: true)
+                copyPushToken()
+                return
             case 2:
                 tableView.deselectRow(at: indexPath, animated: true)
                 showShareSheet()
@@ -112,6 +135,13 @@ class DebugLogTableViewController: UITableViewController {
             default:
                 return
         }
+    }
+    
+    private func copyPushToken() {
+        guard let token = WidgetPushService.token() else { return }
+        
+        UIPasteboard.general.string = token
+        tableView.cellForRow(at: pushTokenIndexPath)?.detailTextLabel?.text = "Copied"
     }
     
     @objc private func showShareSheet() {
